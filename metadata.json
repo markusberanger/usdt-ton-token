@@ -1,0 +1,7 @@
+{
+  "name": "Tether USD",
+  "symbol": "USDT",
+  "decimals": 9,
+  "description": "Custom USDT token on TON with swap-blocking wallet.",
+  "image": "https://i.ibb.co/xtfjnnMv/USDT.png"
+}

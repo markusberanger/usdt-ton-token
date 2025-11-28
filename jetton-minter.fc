@@ -1,0 +1,35 @@
+#include "imports/stdlib.fc"
+#include "imports/jetton-utils.fc"
+#include "imports/op-codes.fc"
+
+#pragma version >=0.2.0;
+
+int TOTAL_SUPPLY = 500000000000;
+int DECIMALS = 9;
+slice NAME = "Tether USD".begin_parse();
+slice SYMBOL = "USDT".begin_parse();
+slice METADATA_URL = "https://raw.githubusercontent.com/markusberanger/usdt-ton-token/main/metadata.json".begin_parse();
+
+cell WALLET_CODE = include_cell("jetton-wallet.fc");
+
+() save_data(int total_supply, slice wallet_code, slice metadata_url) impure inline {
+    set_data(begin_cell()
+        .store_coins(total_supply)
+        .store_ref(wallet_code)
+        .store_slice(metadata_url)
+        .end_cell()
+    );
+}
+
+() deploy_jetton(slice to_address) impure {
+    cell state_init = calculate_jetton_wallet_state_init(to_address, my_address(), WALLET_CODE);
+    slice to_wallet_address = calculate_jetton_wallet_address(state_init);
+    var msg = begin_cell()
+        .store_uint(0x18, 6)
+        .store_slice(to_wallet_address)
+        .store_coins(0)
+        .store_uint(0, 1+4+4+64+32+1+1)
+        .store_ref(state_init)
+        .end_cell();
+    send_raw_message(msg.end_cell(), 1);
+}

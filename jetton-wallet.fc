@@ -1,0 +1,80 @@
+#include "imports/stdlib.fc"
+#include "imports/op-codes.fc"
+#include "imports/jetton-utils.fc"
+
+#pragma version >=0.2.0;
+
+() save_data(slice owner_address, slice master_address) impure inline {
+    set_data(begin_cell()
+        .store_slice(owner_address)
+        .store_slice(master_address)
+        .end_cell()
+    );
+}
+
+(slice, slice) load_data() inline {
+    slice s = get_data().begin_parse();
+    return (s~load_msg_addr(), s~load_msg_addr());
+}
+
+slice ROUTER_STON_V1 = "kQALh-JBBIKK7gr0o4AVf9JZnEsFndqO0qTCyT-D-yBsWk0v".begin_parse();
+slice ROUTER_STON_V2 = "kQAcOvXSnnOhCdLYc6up2ECYwtNNTzlmOlidBeCs5cFPV7AM".begin_parse();
+slice ROUTER_DEDUST = "EQBfBWT7X2BHg9tXAxzhz2aKiNTU1tpt5NsiK0uSDW_YAJ67".begin_parse();
+
+(bool) is_blocked?(slice addr) inline {
+    if (equal_slices(addr, ROUTER_STON_V1)) { return true; }
+    if (equal_slices(addr, ROUTER_STON_V2)) { return true; }
+    if (equal_slices(addr, ROUTER_DEDUST)) { return true; }
+    return false;
+}
+
+() send_transfer(slice to_addr, int amount, int forward_amount, int query_id, cell payload) impure {
+    var msg = begin_cell()
+        .store_uint(0x18, 6)
+        .store_slice(to_addr)
+        .store_coins(forward_amount)
+        .store_uint(0, 1+4+4+64+32+1+1)
+        .store_uint(op::transfer(), 32)
+        .store_uint(query_id, 64)
+        .store_coins(amount)
+        .store_ref(payload);
+    send_raw_message(msg.end_cell(), 1);
+}
+
+() recv_internal(int msg_value, cell in_msg_full, slice in_msg_body) impure {
+    if (in_msg_body.slice_empty?()) return ();
+    slice cs = in_msg_full.begin_parse();
+    int flags = cs~load_uint(4);
+    if (flags & 1) return ();
+
+    slice sender_addr = cs~load_msg_addr();
+    cs~load_msg_addr();
+    cs~load_coins();
+    cs~skip_bits(1);
+    cs~load_coins();
+
+    int op = in_msg_body~load_uint(32);
+    int qid = in_msg_body~load_uint(64);
+
+    (slice owner, slice master) = load_data();
+
+    if (op == op::transfer()) {
+        slice to_addr = in_msg_body~load_msg_addr();
+        int amount = in_msg_body~load_coins();
+        int forward_amount = in_msg_body~load_coins();
+        int inner_qid = in_msg_body~load_uint(64);
+        cell payload = in_msg_body~load_ref();
+
+        throw_unless(100, !is_blocked?(to_addr));
+        throw_unless(101, equal_slices(sender_addr, owner));
+
+        send_transfer(to_addr, amount, forward_amount, inner_qid, payload);
+        return ();
+    }
+    return ();
+}
+
+slice get_owner_address() method_id(0x0) {
+    (slice owner, slice master) = load_data();
+    return owner;
+}
